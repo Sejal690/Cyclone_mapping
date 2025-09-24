@@ -1,0 +1,70 @@
+
+// Cyclone Tauktae GPM GSMaP Animation
+var cycloneName = 'Tauktae_2021';
+var startDate = '2021-05-14';
+var endDate   = '2021-05-19';
+var aoi = AOI;  // your AOI polygon
+
+// Dataset: GSMaP v8 (operational)
+var dataset = ee.ImageCollection("JAXA/GPM_L3/GSMaP/v8/operational");
+var bandName = 'hourlyPrecipRate';  // correct band name
+
+// Export and visualization settings
+var framesPerSecond = 2;   // 2 fps = 60s for ~120 frames
+var dimensions = 600;
+var palette = [
+  '#81a9c4', '#a3c1d9', '#c5d9e5', '#e5eef4',
+  '#ffedb8', '#ffd795', '#ffb86c', '#ff8e44',
+  '#e65c27', '#b32c00'
+];
+var viz = {min: 0.5, max: 204, palette: palette};
+
+// ----------------------------------------------------
+// Build hourly frames instead of daily
+// ----------------------------------------------------
+var start = ee.Date(startDate);
+var end = ee.Date(endDate);
+
+// Number of hours between start and end
+var nHours = end.difference(start, 'hour');
+var hours = ee.List.sequence(0, nHours.subtract(1));
+
+// Create hourly precipitation collection
+var hourlyCollection = ee.ImageCollection.fromImages(
+  hours.map(function(h) {
+    var t = start.advance(h, 'hour');
+    var hourImgs = dataset.filterBounds(aoi)
+                          .filterDate(t, t.advance(1, 'hour'))
+                          .select(bandName);
+    var summed = hourImgs.mean().rename('precip'); // hourly mean
+    summed = summed.updateMask(summed.gt(0.5));   // mask very low rain
+    return summed.visualize(viz)
+                 .set('system:time_start', t.millis())
+                 .set('date_str', t.format('YYYY-MM-dd HH:mm'));
+  })
+);
+
+// ----------------------------------------------------
+// Preview GIF in Console
+// ----------------------------------------------------
+print(ui.Thumbnail(hourlyCollection, {
+  region: aoi,
+  dimensions: dimensions,
+  framesPerSecond: framesPerSecond
+}));
+
+Map.centerObject(aoi, 6);
+Map.addLayer(hourlyCollection.mosaic().clip(aoi), {}, "Cyclone Tauktae");
+
+// ----------------------------------------------------
+// Export 1-minute GIF/Video to Google Drive
+// ----------------------------------------------------
+Export.video.toDrive({
+  collection: hourlyCollection,
+  description: cycloneName + '_GPM_animation',
+  fileNamePrefix: cycloneName + '_GPM_anim',
+  framesPerSecond: framesPerSecond,
+  region: aoi,
+  dimensions: dimensions,
+  crs: 'EPSG:4326'
+});
